@@ -92,11 +92,12 @@ function tickTask(){
 setInterval(tickTask,1000);
 function showTask(r){
   const clock=$('taskTime'),state=$('state');
-  clock.hidden=!r?.busy;
+  const persistent=!!r?.busy&&r.thread.effort==='persistent';
+  clock.hidden=!persistent;
+  clock.classList.toggle('persistent',persistent);
   if(!r?.busy){taskOrigin=0;state.textContent='';state.title='';return}
   const start=Number(r.startedAt);
-  taskOrigin=start?Date.now()-(r.now-(start<1e12?start*1000:start)):taskOrigin||Date.now();
-  clock.classList.toggle('persistent',r.thread.effort==='persistent');
+  taskOrigin=!persistent?0:start?Date.now()-(r.now-(start<1e12?start*1000:start)):taskOrigin||Date.now();
   $('taskLabel').textContent=r.requests.length?'等待确认':'处理中';
   tickTask();
   const last=turns.at(-1)?.items.at(-1),op=last?.action;

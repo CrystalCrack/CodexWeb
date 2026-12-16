@@ -89,13 +89,14 @@
     <nav id="turnRail" aria-label="跳转到消息"></nav>
     <footer class="width">
       <button id="bottom" class="icon" data-icon="down" title="回到最新消息" aria-label="回到最新消息" hidden></button>
-      <div id="queue"></div><div id="requests"></div>
+      <div id="requests"></div>
       <div id="notice" role="alert" hidden></div>
       <div id="taskTime" hidden><span data-icon="infinity"></span><span id="taskLabel">处理中</span><time id="taskElapsed"></time></div>
       <div id="projectTray">
         <button data-icon="laptop" id="computer">此计算机</button>
         <button data-icon="folder" id="pickProject"><span>选择项目</span></button>
       </div>
+      <div id="queue" role="region" aria-label="排队消息"></div>
       <div class="composer">
         <input type="file" id="voiceFile" accept="audio/*,.m4a,.wav,.mp3,.ogg,.webm" hidden>
         <input type="file" id="fileInput" multiple accept="image/png,image/jpeg,image/webp,image/gif" hidden>

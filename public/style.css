@@ -82,10 +82,29 @@ td,th{border-bottom:1px solid var(--edge);padding:8px 12px 8px 0}
 footer{position:relative;flex:none;padding:7px 0 max(12px,env(safe-area-inset-bottom))}
 #bottom{background:var(--bg);color:var(--ink);position:absolute;top:-41px;left:calc(50% - 17px);border-radius:50%;box-shadow:var(--shade);border:1px solid var(--edge)}
 #notice,.error{color:var(--danger);font-size:13px;padding:6px;margin-bottom:5px}
-#queue,#requests{overflow:auto;max-height:20vh}
-.queued{display:flex;gap:12px;justify-content:space-between;padding:7px 12px;margin-bottom:4px;background:var(--side);border-radius:10px;font-size:13px}
-.queued span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.queued small{flex:none;color:var(--muted)}
+#requests{overflow:auto;max-height:20vh}
+#queue:empty{display:none}
+#queue{margin:0 15px -16px;padding-bottom:16px;border:1px solid var(--edge);border-bottom:0;border-radius:20px 20px 0 0;background:color-mix(in srgb,var(--bg) 75%,var(--side))}
+.queueRows{max-height:clamp(42px,17dvh,168px);overflow:auto;overscroll-behavior:contain;border-radius:inherit}
+.queued{display:flex;align-items:center;min-height:40px;gap:6px;padding:3px 10px 3px 13px;font-size:16px;line-height:1.5}
+.queued+.queued{border-top:1px solid var(--edge)}
+.queued>svg{color:var(--faint);margin-right:3px;opacity:.8}
+.queued span{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.queued button{display:flex;align-items:center;justify-content:center;flex:none;gap:5px;min-width:34px;height:34px;padding:0 7px;color:var(--faint);border-radius:9px}
+.queued button:hover:not(:disabled){color:var(--ink)}
+.queued .discard:hover:not(:disabled){color:var(--danger)}
+.queued svg{width:18px;height:18px}
+.queued small{flex:none;color:var(--muted);font-size:13px}
+@container (max-width:560px){
+  #queue{margin-inline:8px;border-radius:16px 16px 0 0}
+  .queued{padding:1px 5px 1px 10px;font-size:15px;gap:3px}
+  .queued button{height:39px;min-width:38px;padding:0 5px}
+}
+@media(max-height:560px){
+  .queueRows{max-height:44px}
+  #chatColumn footer:has(.queued) #requests{max-height:20dvh}
+  #chatColumn footer:has(.queued) #input{max-height:max(46px,14dvh)}
+}
 .req{padding:14px;margin-bottom:8px;background:var(--side);border-radius:14px;overflow-wrap:anywhere}
 .req button,.normal{padding:6px 12px;border:1px solid var(--edge);background:var(--bg);margin:6px 6px 0 0;font-size:13px}
 .req input,#pin{display:block;width:100%;padding:8px;border:1px solid var(--edge);border-radius:8px;margin:8px 0;background:var(--bg)}
@@ -99,7 +118,7 @@ textarea{resize:none;display:block;font-size:15px;line-height:24px;width:100%;ou
 #send,#stop{background:var(--ink);color:var(--bg);width:34px;height:34px;border-radius:100%}
 #send:disabled{opacity:.22}
 #send:hover:not(:disabled),#stop:hover{opacity:.8}
-#stop svg{width:13px}
+#stop svg{width:17px;height:17px}
 .under{justify-content:space-between;gap:16px;margin-top:10px;padding:0 9px}
 #shortcut{font-size:11px;color:var(--faint);flex:none}
 dialog{background:var(--bg);color:var(--ink);padding:24px;width:min(416px,92vw);border-radius:20px;border:1px solid var(--edge);box-shadow:0 18px 60px #0002}
@@ -468,7 +487,6 @@ a.fileChip:hover{background:var(--tray)}
   .popup{max-height:calc(100dvh - 124px)}
   #access{font-size:13px;padding:3px}
   #picker{right:-78px;width:min(320px,calc(100vw - 40px))}
-  .tools:has(#stop:not([hidden])):has(#send:not([hidden])) #picker{right:-117px}
 }
 @media(max-width:420px){
   #access{font-size:12px}

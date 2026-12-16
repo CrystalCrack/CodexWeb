@@ -60,10 +60,10 @@ async function controls(rpc,id){
 }
 
 // Never issue a global Escape, click screen coordinates or terminate Codex.
-// The helper only invokes a uniquely matched, named Stop button. Recheck the
-// turn after UI discovery so that a new turn cannot inherit a stale request.
-export async function stopDesktop(id,title,ctx,stillRunning,resume=false){
-  const operation=resume?'继续':'停止';
+// Only invoke a unique named control after rechecking the turn and queue.
+export async function desktopTaskButton(id,title,ctx,stillRunning,mode,label=''){
+  if(!['stop','resume','steer'].includes(mode))throw new DesktopError('未知操作。');
+  const resume=mode==='resume',operation={stop:'停止',resume:'继续',steer:'引导'}[mode];
   let rpc;
   try{
     rpc=ctx.connect(await desktopPipe());
@@ -73,7 +73,8 @@ export async function stopDesktop(id,title,ctx,stillRunning,resume=false){
     await app.show();
     const exe=path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
     const child=spawn(exe,['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',path.join(base,'stop-desktop.ps1')],
-      {windowsHide:true,cwd:base,env:{...process.env,CODEX_WEB_RESUME:resume?'1':'0',CODEX_WEB_TARGET:Buffer.from(title).toString('base64')},stdio:['pipe','pipe','ignore']});
+      {windowsHide:true,cwd:base,env:{...process.env,CODEX_WEB_ACTION:mode,CODEX_WEB_ROW:Buffer.from(label).toString('base64'),
+        CODEX_WEB_TARGET:Buffer.from(title).toString('base64')},stdio:['pipe','pipe','ignore']});
     const timeout=setTimeout(()=>child.kill(),12000);
     child.stdin.on('error',()=>{});
     const finished=new Promise(resolve=>{child.on('error',()=>resolve(false));child.on('close',code=>resolve(code===0))});
@@ -82,7 +83,7 @@ export async function stopDesktop(id,title,ctx,stillRunning,resume=false){
       for await(const line of createInterface({input:child.stdout})){
         if(line!=='READY'||sent)continue;
         if(!await stillRunning())throw new DesktopError('任务已切换，未对新任务执行操作。');
-        sent=true;child.stdin.end(resume?'RESUME\n':'STOP\n');
+        sent=true;child.stdin.end(mode.toUpperCase()+'\n');
       }
       if(!await finished||!sent)throw new DesktopError('未能确认目标对话的'+operation+'按钮。请确认桌面窗口已打开且未最小化。');
     }finally{clearTimeout(timeout);if(child.exitCode===null)child.kill()}

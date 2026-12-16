@@ -10,7 +10,7 @@ import {imagesFor,imageData,uploads} from './images.mjs';
 import {activity,progressTitle} from './activity.mjs';
 import {saveUploads,filesFor,attachment} from './files.mjs';
 import {sessions} from './storage.mjs';
-import {DesktopError,releaseDesktop,recoverDesktop,checkRelated,editDesktop,stopDesktop} from './desktop.mjs';
+import {DesktopError,releaseDesktop,recoverDesktop,checkRelated,editDesktop,desktopTaskButton} from './desktop.mjs';
 
 const base = import.meta.dirname;
 const bin = process.env.BRIDGE_CODEX || 'codex.exe';
@@ -328,13 +328,14 @@ export async function history(id,cursor,known,watchWriter=false){
   const page=revision&&revision===known?{}:await pageOfMessages(id,null,revision,record.cwd);
   const all=page.turns||cache.get(id+':')?.value.turns||[];
   const seen=new Set(all.flatMap(t=>t.items.map(x=>x.clientId)));
-  const queue=q.map(x=>({key:x.clientUserMessageId,body:inputText(x.input),status:'已在 Codex 排队'}));
+  const queue=q.map(x=>({queueId:x.id,key:x.clientUserMessageId,body:inputText(x.input),status:'已在 Codex 排队'}));
   for(const [key,p] of pending){
     if(p.id!==id)continue;
     if(seen.has(key)||Date.now()-p.at>120000){pending.delete(key);continue}
     const entry=queue.find(a=>a.key===key);
-    if(entry && p.error)entry.status=p.error;
-    if(!entry)queue.push({key,body:p.body,status:p.error||'Codex 已接收'});
+    if(entry){p.queued=true;if(p.error)entry.status=p.error}
+    else if(p.queued)pending.delete(key);
+    else queue.push({key,body:p.body,status:p.error||'Codex 已接收'});
   }
   const requests=[...attention.values()].filter(a=>a.thread===id).map(a=>a.view);
   const writerPresent=watchWriter?await writerMarker(id):undefined;
@@ -416,10 +417,94 @@ export async function answer({id,key,decision,answers}){
   attention.delete(key); return {ok:true};
 }
 const stoppingTurns=new Set();
+const changingQueue=new Set();
+async function steerOnDesktop(thread,turnId,entry,queue){
+  const {id,title}=thread;
+  const matches=(await listThreads()).filter(t=>t.title===title);
+  if(matches.length!==1||matches[0].id!==id||title==='新对话')
+    throw new ClientError('无法唯一定位桌面对话，消息仍在排队。',409);
+  const stillQueued=async()=>{
+    const [head,rows]=await Promise.all([
+      read('thread/turns/list',{threadId:id,itemsView:'notLoaded',limit:1}),queueList(id)
+    ]);
+    const turn=head.data[0];
+    return turn?.id===turnId&&turn.completedAt==null&&['inProgress','interrupted'].includes(turn.status)
+      &&rows.length===queue.length&&rows.every((x,i)=>x.id===queue[i].id)
+      &&rows.some(x=>x.id===entry.id&&x.clientUserMessageId===entry.clientUserMessageId&&inputText(x.input)===inputText(entry.input));
+  };
+  const label=inputText(entry.input).replace(/\s+/g,' ').trim();
+  if(queue.length>1&&(!label||label.length>1024||queue.filter(q=>inputText(q.input).replace(/\s+/g,' ').trim()===label).length!==1))
+    throw new ClientError('无法区分桌面队列中的这条消息，未执行引导。',409);
+  try{
+    await desktopTaskButton(id,title,desktopContext,stillQueued,'steer',queue.length===1?'':label);
+  }catch(e){
+    if(e instanceof DesktopError)throw new ClientError(e.message,409);
+    throw e;
+  }
+  for(const ms of [150,350,700,1200]){
+    await wait(ms);
+    if(!(await queueList(id)).some(x=>x.id===entry.id))return;
+  }
+  throw new ClientError('已按下桌面端的引导按钮，尚未确认队列变化。',409);
+}
+
+// Claim the exact queued submission before steering. If the worker already
+// picked it up, delete returns false and we must not submit a second copy.
+async function steerOnWeb(w,turnId,entry,queue){
+  const threadId=w.id;
+  const {input,clientUserMessageId,responsesapiClientMetadata}=entry;
+  const original={threadId,input,clientUserMessageId,responsesapiClientMetadata};
+  if(w.active!==turnId)throw new ClientError('当前任务已切换，未执行引导。',409);
+  const result=await w.call('thread/queue/delete',{threadId,queuedSubmissionId:entry.id});
+  if(!result.deleted)throw new ClientError('该消息已离开队列，未重复发送。',409);
+  try{
+    await w.call('turn/steer',{...original,expectedTurnId:turnId});
+  }catch(e){
+    // A lost response is ambiguous. Never auto-send a second copy in that case.
+    if(/timeout |connection closed/i.test(e.message)){
+      pending.delete(clientUserMessageId);
+      throw new ClientError('引导回执丢失。请先核对对话，避免重复发送。',409);
+    }
+    let restored;
+    try{restored=(await read('thread/queue/add',original)).queuedSubmission}
+    catch{
+      pending.delete(clientUserMessageId);
+      throw new ClientError('未能恢复排队消息，请核对对话后重新发送。',409);
+    }
+    if(queue.at(-1)!==entry){
+      const ids=queue.map(x=>x===entry?restored.id:x.id);
+      await read('thread/queue/reorder',{threadId,queuedSubmissionIds:ids}).catch(()=>{});
+    }
+    throw new ClientError('当前任务未接受引导，已将消息重新排队。',409);
+  }
+}
+export async function changeQueue({id,action,queueId,key,turnId},owner){
+  if(!['steer','delete'].includes(action)||typeof queueId!=='string'||!queueId||typeof key!=='string')
+    throw new ClientError('无效的排队操作');
+  if(changingQueue.has(id)||stoppingTurns.has(id)||releasing.has(id))throw new ClientError('正在处理此对话，请稍候。',409);
+  changingQueue.add(id);
+  try{
+    const thread=await getThread(id);
+    const rows=await queueList(id),w=workers.get(id);
+    if(!owner&&!w?.active)throw new ClientError('只有本机或同一账号的设备可管理桌面队列。',403);
+    const entry=rows.find(x=>x.id===queueId&&x.clientUserMessageId===key);
+    if(!entry)throw new ClientError('排队消息已发生变化，请查看最新队列。',409);
+    if(action==='delete'){
+      const result=await read('thread/queue/delete',{threadId:id,queuedSubmissionId:entry.id});
+      if(!result.deleted)throw new ClientError('消息已离开队列，无法删除。',409);
+    }else{
+      if(typeof turnId!=='string'||!turnId)throw new ClientError('没有可引导的任务。',409);
+      if(w?.active)await steerOnWeb(w,turnId,entry,rows);
+      else await steerOnDesktop(thread,turnId,entry,rows);
+    }
+    if(pending.get(key)?.id===id)pending.delete(key);
+    return {ok:true};
+  }finally{changingQueue.delete(id)}
+}
 export async function interrupt(id,turnId,owner){
   const thread=await getThread(id);
   if(!turnId||typeof turnId!=='string')throw new ClientError('请刷新对话后再停止当前任务。',409);
-  if(stoppingTurns.has(id))throw new ClientError('正在请求停止，请稍候。',409);
+  if(stoppingTurns.has(id)||changingQueue.has(id))throw new ClientError('正在处理此对话，请稍候。',409);
   const w=workers.get(id);
   if(w?.active){
     if(w.active!==turnId)throw new ClientError('任务已切换，未停止新任务。',409);
@@ -437,7 +522,7 @@ export async function interrupt(id,turnId,owner){
     const matches=(await listThreads()).filter(t=>t.title===thread.title);
     if(matches.length!==1||matches[0].id!==id||thread.title==='新对话')
       throw new ClientError('同名或未命名的对话无法安全定位，请先设置一个唯一标题。',409);
-    await stopDesktop(id,thread.title,desktopContext,stillRunning);
+    await desktopTaskButton(id,thread.title,desktopContext,stillRunning,'stop');
     for(const ms of [180,400,800,1600]){
       await wait(ms);
       if(!await stillRunning())return {ok:true};
@@ -488,7 +573,7 @@ export async function resumeTask({id,turnId,choice},owner){
         const matches=(await listThreads()).filter(t=>t.title===thread.title);
         if(matches.length!==1||matches[0].id!==id||thread.title==='新对话')
           throw new ClientError('同名或未命名的对话无法安全定位，请先设置一个唯一标题。',409);
-        await stopDesktop(id,thread.title,desktopContext,paused,true);
+        await desktopTaskButton(id,thread.title,desktopContext,paused,'resume');
         for(const ms of [180,400,800,1600]){
           await wait(ms);
           if(!await paused())return {ok:true};

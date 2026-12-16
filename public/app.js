@@ -26,6 +26,9 @@ const paths={
   photo:'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2M3 16l5-5 6 6 3-3 4 4M17 8a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
   save:'M12 3v13m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3',
   plus:'M4 12h16M12 4v16',flash:'M14 2 3 14h8l-1 8 11-13h-8z',
+  queued:'M4 4v12a2 2 0 0 0 2 2h14m-3-3 3 3-3 3M8 6h7M8 10h4',
+  steer:'M4 6v4a3 3 0 0 0 3 3h13m-4-4 4 4-4 4',
+  trash:'M3 6h18M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M5 6l1 13q0 2 2 2h8q2 0 2-2l1-13M10 10v7m4-7v7',
   reset:'M3 3v6h6M3.6 8a9 9 0 1 1-.2 7',right:'m9 5 7 7-7 7',
   infinity:'M12 12C9.6 9 8 7.5 5.8 7.5a4.5 4.5 0 1 0 0 9c4.1 0 8.2-9 12.4-9a4.5 4.5 0 1 1 0 9c-2.2 0-3.8-1.5-6.2-4.5',
   bulb:'M9 18c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9zm1 3h4',
@@ -82,7 +85,8 @@ function markdown(text,item){
     };
   });
   m.querySelectorAll('pre>code').forEach(code=>{
-    const bar=el('div','codeBar'),btn=button('',()=>copy(code.textContent,btn),'icon');
+    const source=code.textContent;
+    const bar=el('div','codeBar'),btn=button('',()=>copy(source,btn),'icon');
     btn.setAttribute('aria-label','复制代码');btn.title='复制代码';btn.append(icon('copy'));
     bar.append(el('span','',code.className.replace(/^language-/,'')),btn);
     code.parentElement.prepend(bar);
@@ -111,10 +115,14 @@ function update(){
   input.disabled=!loaded||!session?.access;
   const blank=!input.value.trim()&&!attached().length;
   $('mic').disabled=$('pickAudio').disabled=$('pickProject').disabled=input.disabled||sending;
-  const canResume=!!(current&&loaded&&resumeId&&blank&&$('stop').hidden&&session?.access);
+  const canStop=!!(current&&loaded&&session?.access&&$('stop').dataset.turn);
+  const canResume=!!(current&&loaded&&resumeId&&blank&&!canStop&&session?.access);
+  $('stop').hidden=!canStop||!blank;
   $('resumeTask').hidden=!canResume;
   $('resumeTask').disabled=!canResume||sending||resuming.has(resumeId)||modelWrites.has(current);
-  $('send').hidden=canResume||blank&&!$('stop').hidden;
+  $('send').hidden=canResume||!$('stop').hidden;
+  $('send').title=canStop?'发送并排队':'发送';
+  $('send').setAttribute('aria-label',$('send').title);
   $('access').hidden=!!current||!$('planTag').hidden;
   input.readOnly=!!recording;
   $('recording').hidden=!recording;
@@ -138,6 +146,8 @@ async function api(route,data={}){
   return json;
 }
 function locked(){
+  replyFade.reset();
+  $('queue').renderKey=null;
   cancelVoice();
   for(const dlg of document.querySelectorAll('dialog[open]'))dlg.close();
   for(const key of ['projects','pins','panelContent','windows','sampleQuestion','directories'])$(key).replaceChildren();
@@ -759,6 +769,149 @@ function answered(a,q,time){
   if(q){const peek=button('',review,'icon');peek.append(icon('filter'));peek.title='回看提问';peek.setAttribute('aria-label','回看提问');meta.append(peek)}
   meta.append(el('time','',clock(time)),copyBtn);wrap.append(bubble,meta);return wrap;
 }
+// Keep a single timeline when a streaming item moves into saved history.
+// Only the fading edge has temporary spans. Completed text stays plain text.
+const replyFade=(()=>{
+  const motion=matchMedia('(prefers-reduced-motion: reduce)');
+  const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter(undefined,{granularity:'grapheme'}):null;
+  const fadeMs=320;
+  let frame=0,last=null,savedId=null;
+  function finish(){
+    cancelAnimationFrame(frame);frame=0;
+    if(!last?.parts)return;
+    for(const part of last.parts){
+      if(part.chars){
+        part.node.data=part.text;
+        for(const s of part.edge)s.remove();
+      }else part.node.hidden=false;
+    }
+    last.parts=null;
+    last.times.fill(-Infinity);
+  }
+  function reset(){finish();last=null;savedId=null}
+  function skip(){
+    if(frame){finish();if(pinned)bottom()}
+  }
+  motion.addEventListener('change',skip);
+  document.addEventListener('visibilitychange',skip);
+  function paint(now){
+    const {parts,times}=last;
+    let grew=false;
+    while(last.first<times.length&&times[last.first]+fadeMs<=now)last.first++;
+    while(last.end<times.length&&times[last.end]<=now)last.end++;
+    if(last.first===times.length){
+      finish();
+      if(pinned)bottom();
+      return;
+    }
+    for(let i=last.part;i<parts.length;i++){
+      const p=parts[i];
+      if(p.start>=last.end)break;
+      if(!p.chars){
+        if(p.node.hidden){p.node.hidden=false;grew=true}
+        if(i===last.part)last.part++;
+        continue;
+      }
+      const solid=Math.min(p.chars.length,Math.max(0,last.first-p.start));
+      const visible=Math.min(p.chars.length,last.end-p.start);
+      if(solid>p.solid){
+        p.node.appendData(p.chars.slice(p.solid,solid).join(''));
+        for(const s of p.edge.splice(0,solid-p.solid))s.remove();
+        p.solid=solid;
+      }
+      if(solid===p.chars.length){last.part++;grew=true;continue}
+      for(let j=solid;j<visible;j++){
+        let span=p.edge[j-solid];
+        if(!span){
+          span=el('span','',p.chars[j]);
+          (p.edge.at(-1)||p.node).after(span);
+          p.edge.push(span);grew=true;
+        }
+        const t=Math.max(0,(now-times[p.start+j])/fadeMs);
+        span.style.opacity=String(t*t*(3-2*t));
+      }
+    }
+    if(grew&&pinned)bottom();
+    frame=requestAnimationFrame(paint);
+  }
+  function bind(root,item,animate,live){
+    if(last?.root===root&&last.body===item.body)return;
+    const same=last&&(last.id===item.id||(last.live&&!live&&item.body.startsWith(last.body)));
+    const times=same?last.times:[];
+    if(last?.root?.isConnected&&last.root!==root)finish();
+    cancelAnimationFrame(frame);frame=0;
+    last={id:item.id,body:item.body,root,live,times,first:0,end:0,part:0,updated:performance.now()};
+    if(item.body.length>60000)return;
+    const parts=[];
+    let size=0;
+    function collect(parent){
+      for(const node of parent.childNodes){
+        if(node.nodeType===1){
+          if(node.classList.contains('codeBar'))continue;
+          parts.push({node,start:size});collect(node);
+        }else if(node.nodeType===3&&node.data){
+          const text=node.data;
+          const chars=segmenter&&/[\p{M}\u200d\p{Emoji_Modifier}\p{Regional_Indicator}]/u.test(text)
+            ?Array.from(segmenter.segment(text),v=>v.segment):Array.from(text);
+          parts.push({node,text,chars,start:size,solid:0,edge:[]});size+=chars.length;
+        }
+      }
+    }
+    collect(root);
+    times.length=Math.min(size,times.length);
+    if(!animate||document.hidden||motion.matches||size>30000){
+      times.length=size;times.fill(-Infinity);return;
+    }
+    const now=performance.now();
+    if(size===times.length&&!(times.at(-1)+fadeMs>now))return;
+    // Smooth out bursts from polling, but keep the delay bounded for long replies.
+    let start=times.length;
+    while(start>0&&times[start-1]>now)start--;
+    const count=size-start;
+    const duration=Math.min(live?520:2600,Math.min(count,40)*14+Math.max(0,count-40)*7);
+    for(let i=start;i<size;i++)times[i]=now+(i-start)*duration/count;
+    last.parts=parts;
+    for(const p of parts){
+      if(!p.chars){p.node.hidden=times[p.start]>now;continue}
+      if(times[p.start+p.chars.length-1]+fadeMs<=now)p.solid=p.chars.length;
+      else p.node.data='';
+    }
+    paint(now);
+  }
+  function sync(r,animate){
+    const items=turns.at(-1)?.items||[];
+    const stream=$('stream');
+    const saved=items.findLast(x=>x.body&&!x.questions?.length&&['progress','assistant'].includes(x.role));
+    const previousId=savedId;
+    savedId=saved?.id;
+    const live=r.stream?.body&&!items.some(x=>x.id===r.stream.id);
+    if(live){
+      if(last?.live&&last.id===r.stream.id&&last.body===r.stream.body&&stream.firstChild)return;
+      const root=markdown(r.stream.body);
+      stream.replaceChildren(root);
+      bind(root,r.stream,animate,true);return;
+    }
+    // item/completed can precede the history revision that contains its text.
+    if(last?.live&&stream.firstChild&&!r.stream&&savedId===previousId&&savedId!==last.id&&
+       r.busy&&performance.now()-last.updated<1600)return;
+    stream.replaceChildren();
+    if(!saved){reset();return}
+    const node=$('messages').querySelector(':scope > [data-item="'+CSS.escape(saved.id)+'"]');
+    let root=node?.matches('.markdown')?node:node?.querySelector('.markdown');
+    if(!root){reset();return}
+    const ahead=r.stream?.id===saved.id&&r.stream.body.length>saved.body.length&&r.stream.body.startsWith(saved.body);
+    const item=ahead?r.stream:saved;
+    if(ahead&&last?.root===root&&last.body===item.body)return;
+    if(ahead||(last?.root===root&&last.body!==item.body)){
+      const next=markdown(item.body,saved);
+      next.className=root.className;
+      if(root===node)next.dataset.item=saved.id;
+      root.replaceWith(next);root=next;
+    }
+    bind(root,item,animate&&(previousId!==savedId||last?.id===savedId),!!ahead);
+  }
+  return {sync,reset,skip};
+})();
 function drawMessages(busy){
   const items=turns.flatMap(t=>t.items);
   const key=JSON.stringify([items,busy]);
@@ -830,6 +983,56 @@ function drawMessages(busy){
   root.replaceChildren(frag);
   refreshResources();buildRail();
 }
+const queueActions=new Set();
+function drawQueue(r){
+  const tray=$('queue'),id=current,stamp=epoch;
+  const canManage=r.canStop||session.owner;
+  const key=JSON.stringify([stamp,r.queue,r.turnId,canManage,queueActions.has(id)]);
+  if(tray.renderKey===key&&!!tray.firstChild===!!r.queue.length)return;
+  tray.renderKey=key;
+  const scroll=tray.firstChild?.scrollTop||0;
+  tray.replaceChildren();
+  if(!r.queue.length)return;
+  const rows=el('div','queueRows');
+  for(const q of r.queue){
+    const row=el('div','queued'),text=el('span','',q.body||'〔附件〕');
+    text.title=text.textContent;
+    row.append(icon('queued'),text);
+    rows.append(row);
+    if(!q.queueId||!canManage){
+      row.append(el('small','',q.status));continue;
+    }
+    async function act(action){
+      if(stamp!==epoch||queueActions.has(id))return;
+      queueActions.add(id);notice('');
+      for(const b of rows.querySelectorAll('button'))b.disabled=true;
+      row.setAttribute('aria-busy','true');
+      try{
+        await api('queue',{id,action,queueId:q.queueId,key:q.key,turnId:r.turnId});
+        if(stamp===epoch){
+          row.remove();
+          if(!rows.childElementCount)tray.replaceChildren();
+          if(pinned)bottom();
+        }
+      }catch(e){if(stamp===epoch)notice(e.message)}
+      finally{
+        queueActions.delete(id);
+        if(stamp===epoch){tray.renderKey=null;pollSoon(0)}
+      }
+    }
+    if(r.busy&&r.turnId){
+      const steer=button('引导',()=>act('steer'),'steer');
+      steer.prepend(icon('steer'));steer.title='将此消息交给当前任务';
+      steer.disabled=queueActions.has(id);
+      row.append(steer);
+    }
+    const discard=button('',()=>act('delete'),'discard');
+    discard.append(icon('trash'));discard.title='删除排队消息';
+    discard.setAttribute('aria-label',discard.title);discard.disabled=queueActions.has(id);
+    row.append(discard);
+  }
+  tray.append(rows);rows.scrollTop=scroll;
+}
 function questions(list){
   const next=JSON.stringify(list.map(x=>x.key));
   if(next===questionKey)return;
@@ -888,6 +1091,7 @@ async function poll(){
       turns=merge(turns,r.turns);
       revision=r.revision;
     }
+    const animate=!!visibleKey||starting.has(current);
     if(starting.has(current)){starting.delete(current);lastList=0}
     syncPendingModel(note,r);
     loaded=true;title(r.thread);update();
@@ -895,16 +1099,14 @@ async function poll(){
     if(active&&!!active.busy!==r.busy){active.busy=r.busy;drawList()}
     $('older').hidden=!older;
     drawMessages(r.busy);
-    $('stream').replaceChildren();
-    if(r.stream?.body&&!turns.some(t=>t.items.some(x=>x.id===r.stream.id)))$('stream').append(markdown(r.stream.body));
-    $('queue').replaceChildren(...r.queue.map(q=>{const row=el('div','queued');row.append(el('span','',q.body),el('small','',q.status));return row}));
+    replyFade.sync(r,animate);
+    drawQueue(r);
     questions(r.requests);
     $('state').classList.toggle('busy',r.busy);
     showTask(r);
     const stop=$('stop');
     resumeId=r.resumeId||null;
-    stop.hidden=!r.busy||!r.turnId||!(r.canStop||session.owner);
-    stop.dataset.turn=r.turnId||'';
+    stop.dataset.turn=r.busy&&(r.canStop||session.owner)&&r.turnId||'';
     stop.disabled=stopRequests.has(r.turnId);
     stop.title=r.canStop?'停止当前任务':'在本机 Codex 打开此对话并停止当前任务';
     stop.setAttribute('aria-label',stop.title);
@@ -914,7 +1116,7 @@ async function poll(){
     if(polls>0)notice('');
     polls=0;
     if(scroll)bottom();
-    if(r.busy||r.queue.length)delay=r.canStop?750:1400;
+    if(r.busy||r.queue.length)delay=r.canStop?(r.stream?.body?280:750):1400;
   }catch(e){
     if(stamp!==epoch)return;
     if(e.status===404&&current&&Date.now()-(starting.get(current)||0)<30000){
@@ -936,6 +1138,8 @@ async function poll(){
 }
 function select(id,remember=true,fromHistory=false){
   if(!session?.access)return;
+  replyFade.reset();
+  $('queue').renderKey=null;
   cancelVoice();
   if(!fromHistory&&visit[cursor]!==id){visit.splice(++cursor,Infinity,id)}
   $('back').disabled=cursor<=0;$('forward').disabled=cursor>=visit.length-1;
@@ -947,6 +1151,7 @@ function select(id,remember=true,fromHistory=false){
   showTask(null);
   for(const key of ['messages','stream','requests','queue'])$(key).replaceChildren();
   $('older').hidden=$('bottom').hidden=$('stop').hidden=true;
+  $('stop').dataset.turn='';
   $('intro').hidden=!!id;$('state').className='';$('state').textContent=id?'正在同步…':'';
   $('status').textContent='';input.value=drafts.get(current)||'';input.placeholder=id?'和 Codex 一起工作':'随心输入';
   title(threads.find(t=>t.id===id));drawList();renderDraft();resize();pollSoon(0);
@@ -960,6 +1165,7 @@ $('older').onclick=async()=>{
   try{
     const r=await api('history',{id:current,cursor:older});
     if(stamp!==epoch)return;
+    replyFade.skip();
     const before=feed.scrollHeight;
     turns=merge(r.turns,turns);older=r.older;$('older').hidden=!older;
     drawMessages($('state').classList.contains('busy'));

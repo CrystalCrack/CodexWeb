@@ -10,7 +10,7 @@ import {randomInt,createHash} from 'node:crypto';
 import {networkInterfaces} from 'node:os';
 import {readFileSync,writeFileSync,existsSync,unlinkSync} from 'node:fs';
 import path from 'node:path';
-import {history,sidebar,usage,modelPicker,send,answer,interrupt,resumeTask,ClientError,shutdown,getImage,folders} from './codex.mjs';
+import {history,sidebar,usage,modelPicker,send,answer,interrupt,resumeTask,changeQueue,ClientError,shutdown,getImage,folders} from './codex.mjs';
 
 const PORT=17863;
 const started=Date.now();
@@ -151,6 +151,7 @@ async function api(url,data,peer,local){
     try{return await releaseWriter(data)}finally{releasing=false}
   }
   if(url==='/api/history')return history(data.id,data.cursor,data.revision,data.watchWriter===true);
+  if(url==='/api/queue')return changeQueue(data,peer.own);
   if(url==='/api/send'||url==='/api/resume'){
     const times=(sends.get(peer.id)||[]).filter(t=>t>Date.now()-60000);
     if(times.length>=15)throw new ClientError('发送过于频繁，请稍后再试',429);
