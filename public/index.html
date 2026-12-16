@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="light dark">
+<title>Codex · 本机对话</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/workspace.css">
+<script defer src="/markdown-it.js"></script>
+<script defer src="/app.js"></script>
+<script defer src="/workspace.js"></script>
+</head>
+<body>
+<input type="file" id="previewFile" multiple hidden>
+<div id="topBar">
+  <button class="icon toggle" id="open" data-icon="panel" title="收起侧栏" aria-label="收起侧栏" aria-controls="sidebar" aria-expanded="true"></button>
+  <button class="icon" id="back" data-icon="right" title="后退" aria-label="后退" disabled></button>
+  <button class="icon" id="forward" data-icon="right" title="前进" aria-label="前进" disabled></button>
+  <button data-menu="file">文件</button><button data-menu="edit">编辑</button>
+  <button data-menu="view">视图</button><button data-menu="help">帮助</button>
+  <div id="barMenu" class="sideMenu" hidden></div>
+</div>
+<div id="workspace" class="home">
+  <button id="shade" aria-label="关闭菜单" hidden></button>
+  <aside id="sidebar">
+    <div class="brand">
+      <span id="brandName">Codex</span>
+      <button id="filterBtn" data-icon="filter" class="icon" title="筛选和排序" aria-label="筛选和排序"></button>
+      <button id="searchBtn" data-icon="search" class="icon" title="搜索对话" aria-label="搜索对话"></button>
+    </div>
+    <div id="filters" class="sideMenu" hidden>
+      <button data-filter="all">所有对话</button><button data-filter="active">运行中</button>
+      <button data-filter="other">非项目对话</button>
+      <label><input type="checkbox" id="oldest">最早优先</label>
+    </div>
+    <label class="nav search" id="searchRow" data-icon="search" hidden><input type="search" id="search" aria-label="搜索对话" placeholder="搜索对话或项目" autocomplete="off"></label>
+    <div id="scrollNav">
+      <div id="navItems">
+        <button id="create" class="nav" data-icon="edit">新聊天</button>
+        <a class="nav dotLink" data-icon="dot" href="https://chatgpt.com/" target="_blank" rel="noreferrer" title="打开 ChatGPT">dot</a>
+        <button id="library" class="nav" data-icon="library" title="浏览网页会话中的图片">资料空间</button>
+        <button id="review" class="nav" data-icon="branch" title="在新聊天起草代码审查请求">代码审查</button>
+        <button id="plugins" class="nav" data-icon="plugin">插件</button>
+        <button id="moreTools" class="nav" data-icon="grid" aria-expanded="false">更多</button>
+        <div id="moreNav" hidden>
+          <button class="nav" id="refresh" data-icon="refresh">刷新列表</button>
+          <button id="moreQuota" class="nav" data-icon="diamond">剩余限额</button>
+          <button id="moreConnection" class="nav" data-icon="screen">本机连接</button>
+        </div>
+      </div>
+      <div id="pinGroup"><div class="caption"><span>置顶</span></div><div id="pins"></div></div>
+      <button id="archive" data-icon="right">归档</button>
+      <div id="projectGroup"><div class="caption"><span>项目</span><button class="icon" id="projectMore" data-icon="more" aria-label="显示更多项目" title="显示更多项目"></button></div>
+      <div id="projects"></div></div>
+      <div class="caption"><span id="recent">最近</span></div>
+      <nav id="threads" aria-label="Codex 对话"></nav>
+    </div>
+    <div id="accountBar">
+      <button id="connect" title="本机连接" aria-label="本机连接"><span class="avatar">C</span><span id="accountName">Codex</span><span id="network"><i></i>Tailscale</span></button>
+      <button id="limitBtn" aria-label="剩余限额" title="查看剩余限额"><span id="ring" data-icon="diamond"></span><span id="percent">—</span></button>
+    </div>
+  </aside>
+  <main>
+    <header>
+      <button class="icon" id="new" data-icon="edit" title="新对话" aria-label="新对话"></button>
+      <h1><button id="titleButton" aria-haspopup="menu" aria-expanded="false"><span id="title">Codex</span><span data-icon="right"></span></button></h1>
+      <button class="icon" id="showSummary" data-icon="outline" title="摘要" aria-label="摘要" aria-expanded="false" aria-controls="summaryCard"></button>
+      <button class="icon" id="showTabs" data-icon="panel" title="显示标签页" aria-label="显示标签页" aria-expanded="false" aria-controls="tabPane"></button>
+      <section id="summaryCard" aria-label="对话摘要" hidden></section>
+    </header>
+    <div id="workArea"><div id="chatColumn">
+    <section id="feed" tabindex="0" aria-label="对话内容">
+      <div class="width">
+        <button id="older" hidden>加载更早的消息</button>
+        <div id="intro" hidden>
+          <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+            <path d="M15.5 14.5C17 4.2 29-0.2 37.7 8.2c10.7-2.9 20.8 6.3 18.9 17.4 7.4 8.2 3.6 20.6-7 23.8-2.1 10.9-14.1 14-22.4 6.1-10.7 3.1-21.4-5.2-19.4-16.6C-.4 30.6 4.1 17.7 15.5 14.5Z"/>
+            <path stroke-width="4" d="m19 24 4.6 8-4.6 8m15 0h11"/>
+          </svg>
+          <h2>我们要构建什么？</h2>
+        </div>
+        <div id="messages"></div>
+        <div id="stream"></div>
+        <div id="state" role="status">正在连接 Codex…</div>
+      </div>
+    </section>
+    <nav id="turnRail" aria-label="跳转到消息"></nav>
+    <footer class="width">
+      <button id="bottom" class="icon" data-icon="down" title="回到最新消息" aria-label="回到最新消息" hidden></button>
+      <div id="queue"></div><div id="requests"></div>
+      <div id="notice" role="alert" hidden></div>
+      <div id="taskTime" hidden><span data-icon="infinity"></span><span id="taskLabel">处理中</span><time id="taskElapsed"></time></div>
+      <div id="projectTray">
+        <button data-icon="laptop" id="computer">此计算机</button>
+        <button data-icon="folder" id="pickProject"><span>选择项目</span></button>
+      </div>
+      <div class="composer">
+        <input type="file" id="voiceFile" accept="audio/*,.m4a,.wav,.mp3,.ogg,.webm" hidden>
+        <input type="file" id="fileInput" multiple accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+        <input type="file" id="anyFile" multiple hidden>
+        <div id="attachments" aria-label="待发送附件" hidden></div>
+        <textarea id="input" rows="1" placeholder="和 Codex 一起工作" maxlength="30000" aria-label="给 Codex 发消息" disabled></textarea>
+        <div class="tools">
+          <div class="anchor" id="addAnchor">
+            <button id="add" class="icon" data-icon="plus" aria-label="更多选项" aria-expanded="false" title="更多选项"></button>
+            <div id="extras" class="popup" hidden>
+              <div class="pickTitle">添加</div>
+              <button id="pickFile" data-icon="clip">文件<span>Ctrl+U</span></button>
+              <button id="pickImage" data-icon="photo">图片<span>选择或粘贴图片</span></button>
+              <button id="pickAudio" data-icon="mic">转写录音<span>最多 2 分钟</span></button>
+              <div class="pickTitle">工作模式</div>
+              <button id="plan" data-icon="bulb" aria-pressed="false">计划模式<span>先制定计划</span></button>
+            </div>
+          </div>
+          <button id="planTag" data-icon="bulb" hidden title="关闭计划模式">计划模式 ×</button>
+          <button id="access" title="查看运行权限">工作区写入</button>
+          <span id="status">正在连接</span>
+          <div class="anchor" id="modelAnchor">
+            <button id="model" title="选择模型和推理强度" aria-label="选择模型和推理强度" aria-expanded="false"><svg class="speedBolt" aria-hidden="true" viewBox="0 0 16 16"><path fill="currentColor" stroke="none" d="M8.62.94c.69-.84 2.04-.22 1.84.86L9.8 5.3h4.06c.91 0 1.39 1.08.79 1.76l-7.18 8.03c-.72.81-2.03.15-1.8-.9l.73-3.52H2.16C1.23 10.67.75 9.6 1.35 8.9Z"/></svg><span id="modelText">Codex</span><span id="effortText"></span></button>
+            <div id="picker" class="popup" hidden>
+              <div id="adjust">
+                <button id="fast" class="icon" data-icon="flash" aria-pressed="false" aria-label="快速模式，会增加用量" title="快速模式 · 会增加用量"></button>
+                <button id="reset" class="icon" data-icon="reset" aria-label="重置为默认模型集" title="重置为默认模型集"></button>
+                <button id="chooseModel" aria-label="选择模型"><strong id="effortName"></strong><span id="modelSubtitle"><span id="pickName"></span></span></button>
+                <div class="sliding">
+                  <div id="track">
+                    <div id="bar"></div><div id="dots"></div><canvas id="effortMotion" aria-hidden="true"></canvas><div id="thumb"></div>
+                    <input id="slider" type="range" min="0" max="5" step="1" aria-label="推理强度">
+                  </div>
+                  <button id="persistent" class="icon" data-icon="infinity" aria-pressed="false" aria-label="持续模式" title="持续模式 · 长时间执行任务"></button>
+                </div>
+              </div>
+              <div id="modelMenu" hidden>
+                <div class="pickTitle">选择模型</div>
+                <button id="recommended" aria-pressed="false"><span class="recommendedInfo">默认<span>推荐模型集</span></span></button>
+                <div id="modelOptions" role="group" aria-label="可用模型"></div>
+              </div>
+            </div>
+          </div>
+          <button id="mic" class="icon" data-icon="mic" title="听写" aria-label="听写" disabled></button>
+          <button id="stop" class="icon" data-icon="stop" title="停止当前任务" aria-label="停止当前任务" hidden></button>
+          <button id="resumeTask" class="icon" title="继续上次任务" aria-label="继续上次任务" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 4.9c0-1.4 1.36-2.13 2.52-1.44l8.66 5.12c1.12.66 1.12 2.18 0 2.84l-8.66 5.12C6.36 17.23 5 16.5 5 15.1Z" fill="currentColor"/></svg></button>
+          <button id="send" class="icon" data-icon="up" title="发送" aria-label="发送" disabled></button>
+        </div>
+        <div id="recording" hidden>
+          <button id="cancelMic" class="icon" data-icon="close" aria-label="取消听写"></button>
+          <span id="voiceStatus" role="status"></span><div id="levels" aria-hidden="true"></div>
+          <button id="finishMic" class="icon" data-icon="check" aria-label="结束并转写" title="结束并转写"></button>
+        </div>
+      </div>
+      <div class="under">
+        <button id="folder" data-icon="folder" aria-label="选择工作目录"><span id="project">本机工作区</span><span>⌄</span></button>
+        <span id="shortcut">Enter 发送 · Shift + Enter 换行</span>
+        <div id="modelFeedback" hidden>
+          <span role="status" id="modelMessage"></span>
+          <button id="retryModel" hidden>重试</button>
+          <button id="undoModel" hidden>取消切换</button>
+        </div>
+      </div>
+    </footer>
+    </div>
+    <section id="tabPane" aria-label="标签页" hidden>
+      <div id="tabsHead"><div id="tabStrip" role="tablist" aria-label="已打开的标签页"></div>
+        <button id="addTab" class="icon" data-icon="plus" aria-label="新建标签页" title="新建标签页"></button>
+        <button id="hideTabs" class="icon" data-icon="close" aria-label="关闭标签面板" title="关闭标签面板"></button>
+      </div>
+      <div id="tabBodies"></div>
+    </section>
+    </div>
+  </main>
+</div>
+<div id="threadMenu" class="sideMenu" role="menu" aria-label="对话选项" hidden></div>
+<dialog id="panel">
+  <div class="row"><h2 id="panelTitle"></h2><button class="icon" data-close="panel" aria-label="关闭" data-icon="close"></button></div>
+  <div id="panelContent"></div>
+</dialog>
+<dialog id="pastQuestion">
+  <div class="row"><h2>当时的提问</h2><button class="icon" data-close="pastQuestion" aria-label="关闭" data-icon="close"></button></div>
+  <p>已回答 · 仅供回看</p><div id="sampleQuestion"></div>
+</dialog>
+<dialog id="quota">
+  <div class="row"><h2>剩余限额</h2><button class="icon" data-close="quota" aria-label="关闭" data-icon="close"></button></div>
+  <p id="quotaPlan"></p><div id="windows"></div>
+  <div class="row"><span id="asOf"></span><button class="normal" id="quotaRefresh">刷新</button></div>
+</dialog>
+<dialog id="directory">
+  <div class="row"><h2>选择工作目录</h2><button class="icon" data-close="directory" aria-label="关闭" data-icon="close"></button></div>
+  <p id="dirCurrent"></p>
+  <div class="row pathEdit"><input id="dirInput" autocomplete="off" placeholder="输入本机路径，如 D:\Workspace" aria-label="文件夹路径"><button class="normal" id="goDir">前往</button></div>
+  <div class="row dirTabs"><button id="localDrives">本机磁盘</button><button id="recentDir">最近目录</button><button id="parentDir">上一级</button></div>
+  <div id="directories"></div>
+  <p id="dirNotice" class="small">从下一条消息起生效，只更改此对话，不移动已有文件。</p>
+  <div class="row"><button id="dirDefault" class="normal">恢复原目录</button><button class="normal primary" id="useDirectory">使用此目录</button></div>
+</dialog>
+<dialog id="viewer" aria-label="图片预览">
+  <div class="viewerTools">
+    <span id="imageNumber"></span>
+    <a id="download" class="icon" aria-label="下载图片" title="下载图片" data-icon="save" download></a>
+    <button id="closeViewer" class="icon" data-icon="close" aria-label="关闭图片"></button>
+  </div>
+  <div id="imageArea"><img id="largeImage" alt="图片原图"></div>
+  <button class="icon" id="previousImage" data-icon="right" aria-label="上一张"></button>
+  <button class="icon" id="nextImage" data-icon="right" aria-label="下一张"></button>
+</dialog>
+<dialog id="conflict">
+  <div class="row"><h2>暂时无法更改设置</h2><button class="icon" id="closeConflict" aria-label="关闭" data-icon="close"></button></div>
+    <p id="conflictText"></p>
+    <div id="releaseOption" hidden>
+      <p>仅在对话空闲时短暂归档并恢复，侧栏位置可能变化。草稿会保留，不会自动发送。</p>
+      <button id="releaseOnly" class="normal primary">解除占用</button>
+    </div>
+    <p>新分支会复制当前对话的上下文，原对话保持不变。</p>
+  <div class="row"><button id="original" class="normal">按原设置发送</button><button id="fork" class="normal primary">新建分支并发送</button></div>
+</dialog>
+<dialog id="connection">
+  <div class="row"><h2>本机连接</h2><button class="icon" id="close" aria-label="关闭" data-icon="close"></button></div>
+  <p id="summary"></p>
+  <div class="address"><code id="address"></code><button id="copyAddress" class="icon" aria-label="复制地址" data-icon="copy"></button></div>
+  <p>同一 Tailscale 账号下的设备可直接访问。获得访问权的设备可以查看对话，并让 Codex 在这台电脑上执行任务。</p>
+  <div id="manage" hidden>
+    <p>其他账号的设备需配对。配对码 5 分钟内可用一次，授权持续 12 小时，重启服务后失效。</p>
+    <output id="code"></output>
+    <div class="row"><button id="pairCode" class="normal">生成配对码</button><button id="revoke" class="normal">撤销临时授权</button></div>
+  </div>
+  <p class="small">网页同步文字、图片、附件和执行记录。请在 HTTPS 页面上使用麦克风，桌面端发起的审批仍需在原窗口处理。</p>
+</dialog>
+<dialog id="locked">
+  <img src="/icon.svg" width="36" height="36" alt=""><h2>配对这台设备</h2>
+  <p>在 Windows 本机打开 http://127.0.0.1:17863，进入「本机连接」，生成配对码。</p>
+  <input type="text" inputmode="numeric" id="pin" placeholder="8 位配对码" maxlength="8" aria-label="8 位配对码" autocomplete="off">
+  <button id="pair" class="normal">连接 Codex</button>
+  <p id="pairError" role="alert"></p>
+</dialog>
+</body>
+</html>
